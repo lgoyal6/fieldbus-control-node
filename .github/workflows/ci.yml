@@ -35,13 +35,13 @@ jobs:
       - run: rustup target add thumbv7em-none-eabihf
       - run: cargo build -p fieldbus-core --target thumbv7em-none-eabihf
 
-  # The only place the SocketCAN backend is ever executed. The sockets and the
+  # The sockets and the
   # kernel path are real; the interface is not a bus. vcan0 is a kernel
   # loopback with no transceiver, no bit timing and no arbitration, so this is
   # emphatically not hardware in the loop. The developer machine has no CAN
   # adapter, which is why this lives here rather than in the local gate.
   socketcan-vcan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # The runner's Azure kernel ships without vcan: modprobe fails with
@@ -51,17 +51,25 @@ jobs:
       # having this job quietly not test anything.
       - name: bring up a virtual CAN interface
         run: |
-          sudo apt-get update
-          sudo apt-get install -y "linux-modules-extra-$(uname -r)"
-          sudo modprobe vcan
+          if ! sudo modprobe vcan; then
+            sudo apt-get update
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)"
+            sudo modprobe vcan
+          fi
           sudo ip link add dev vcan0 type vcan
           sudo ip link set up vcan0
           ip -details link show vcan0
       # The tests are #[ignore] by default so a developer without vcan0 gets a
       # green `cargo test` rather than a confusing failure. --ignored is what
       # opts them in, here, where the interface exists.
-      - name: run the vcan integration tests
-        run: cargo test -p fieldbus-host --features socketcan -- --ignored --nocapture
+      - name: run the vcan frame validation tests
+        run: cargo test -p fieldbus-host --features socketcan --test socketcan_vcan -- --ignored --nocapture
+      - name: check safe commands after virtual sensor loss
+        env:
+          FIELDBUS_BENCH_MODE: virtual
+          FIELDBUS_NODE_IFACE: vcan0
+          FIELDBUS_PEER_IFACE: vcan0
+        run: cargo test --release -p fieldbus-host --features socketcan --test socketcan_bench -- --ignored --nocapture
 
   # Proof that the pipeline works end to end: build, run, write JSON, evaluate
   # the frozen gate, assemble a report. NOT timing evidence, and the job says
