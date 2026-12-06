@@ -293,8 +293,8 @@ gate script does this itself when that directory exists.
 
 The backend is Linux-only, behind an off-by-default `socketcan` feature, with
 the dependency pinned to exactly `4.0.0` and declared only for Linux targets,
-so a build on macOS never pulls it. It is type-checked locally by
-cross-compiling and executed only in CI:
+so a build on macOS never pulls it. Linux CI and the bench below exercise it on
+a virtual interface:
 
 ```sh
 # Type-check only, from macOS. This has never been run here.
@@ -307,8 +307,32 @@ cargo check -p fieldbus-host --features socketcan \
 sudo modprobe vcan
 sudo ip link add dev vcan0 type vcan
 sudo ip link set up vcan0
-cargo test -p fieldbus-host --features socketcan -- --ignored --nocapture
+cargo test -p fieldbus-host --features socketcan --test socketcan_vcan -- --ignored --nocapture
 ```
+
+### Two-node watchdog bench
+
+The ignored bench test runs the periodic controller through SocketCAN and sends
+sensor frames from a second socket. After sensor traffic stops, the peer must
+observe a CRC-valid, zero-output safe command within 150 ms. Resuming sensor
+traffic must leave the command latched at zero. The timing report includes
+host-observed command delay, p99 scheduler wake overshoot, and missed periods.
+
+For a virtual run on Linux, first bring up `vcan0` as above.
+
+```sh
+FIELDBUS_BENCH_MODE=virtual FIELDBUS_NODE_IFACE=vcan0 FIELDBUS_PEER_IFACE=vcan0 \
+  cargo test --release -p fieldbus-host --features socketcan \
+  --test socketcan_bench -- --ignored --nocapture
+```
+
+For the physical bench, connect two independent SocketCAN adapters to a
+dedicated, terminated CAN bus and bring both Linux interfaces up at the same
+bitrate. Use a bus with only those two adapters attached. Set
+`FIELDBUS_BENCH_MODE=physical FIELDBUS_NODE_IFACE=can0 FIELDBUS_PEER_IFACE=can1`
+and run the same command. The test checks the Linux interface kinds and
+requires both physical interfaces to have backing devices. The peer observes
+traffic from the controller adapter. The test does not measure motor motion.
 
 ## CI
 
