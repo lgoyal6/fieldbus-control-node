@@ -476,8 +476,8 @@ pub fn build_run_report(
 ) -> RunReport {
     let j = &outcome.jitter;
     let mut by_reason = std::collections::BTreeMap::new();
-    for i in 0..REJECT_KINDS {
-        by_reason.insert(Reject::name(i).to_string(), outcome.rejected_by_reason[i]);
+    for (index, count) in outcome.rejected_by_reason.iter().copied().enumerate() {
+        by_reason.insert(Reject::name(index).to_string(), count);
     }
 
     let explained: Vec<MissReport> = outcome
